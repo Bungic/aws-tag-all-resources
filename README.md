@@ -1,5 +1,7 @@
 # tagAllResources
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) ![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white) ![AWS](https://img.shields.io/badge/AWS-232F3E?logo=amazonwebservices&logoColor=white)
+
 A Lambda that walks every enabled region in your AWS account and applies one tag to every taggable resource it finds. Idempotent, so you can run it on a schedule without re-tagging anything that already carries the tag.
 
 ## Why this exists
