@@ -1,4 +1,4 @@
-# tagAllResources
+# aws-tag-all-resources
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) ![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white) ![AWS](https://img.shields.io/badge/AWS-232F3E?logo=amazonwebservices&logoColor=white)
 
@@ -113,3 +113,7 @@ Response shape:
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+---
+
+Part of my cloud-engineering portfolio → **[frkangungor.com](https://frkangungor.com)**
