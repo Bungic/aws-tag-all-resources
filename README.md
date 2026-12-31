@@ -2,32 +2,37 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) ![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white) ![AWS](https://img.shields.io/badge/AWS-232F3E?logo=amazonwebservices&logoColor=white)
 
-A Lambda that walks every enabled region in your AWS account and applies one tag to every taggable resource it finds. Idempotent, so you can run it on a schedule without re-tagging anything that already carries the tag.
+A Lambda that walks every enabled region in your AWS account and applies one tag to the resources it can find. It does not reach every resource: see [Coverage](#coverage). Idempotent, so you can run it on a schedule without re-tagging anything that already carries the tag.
 
 ## Why this exists
 
-The Resource Groups Tagging API and Tag Editor in the console both inherit the same limitation: [`GetResources` does not return untagged resources](https://docs.aws.amazon.com/resourcegroupstagging/latest/APIReference/API_GetResources.html). Quoting the docs verbatim:
+The Resource Groups Tagging API [does not return resources that never had a tag](https://docs.aws.amazon.com/resourcegroupstagging/latest/APIReference/API_GetResources.html). AWS points to Resource Explorer with a `tag:none` query for those.
 
-> "GetResources does not return untagged resources. To find untagged resources in your account, use AWS Resource Explorer with a query that uses `tag:none`."
-
-In practice this gap is small. AWS auto-tags most resources for you: CloudFormation stamps `aws:cloudformation:*`, Auto Scaling stamps `aws:autoscaling:*`, EKS stamps cluster ownership, EC2 inherits a `Name` tag from launch templates, and so on. On a typical account, very few things are truly zero-tag.
-
-But a handful of services don't get auto-tagged at all, so a brand-new untagged resource in those services stays invisible to the Tagging API forever:
+Many resources already carry a tag that AWS or a tool added (CloudFormation, Auto Scaling and others), so the Tagging API returns them. Some services are easy to leave with no tag at all. This Lambda lists four of them through their own APIs:
 
 - WAFv2 (WebACLs, IPSets, RuleGroups, RegexPatternSets, in both `REGIONAL` and `CLOUDFRONT` scope)
 - CloudFront distributions
 - Route 53 hosted zones and health checks
 - Global Accelerator accelerators (control plane only in `us-west-2`)
 
-For those four, the only way to find untagged resources is to call the service's own list API and inspect each one's tags one at a time. That's what this Lambda does, then it stitches the result together with the Tagging API output, walks up to 8 regions in parallel, batches `TagResources` calls at the 20-ARN hard limit, and backs off through five passes when ELB throttles. Production runs across ~17 regions and tens of thousands of resources usually finish in 1-3 minutes.
+It joins that list with the Tagging API output, works on up to 8 regions in parallel, sends `TagResources` calls in batches of 20 ARNs, and retries throttled ARNs in five passes. In my runs across about 17 regions it usually finished in 1-3 minutes.
 
-If you only care about already-tagged resources or you have a small static account, the standard Tag Editor is enough. This Lambda is for the case where you want one tag applied to *everything*, on a recurring schedule, including the resources that AWS-native tooling can't see.
+## Coverage
+
+| Resource | Tagged? |
+|---|---|
+| Returned by `GetResources` (has a tag now, or had one before) | yes, except the excluded types |
+| Never tagged: WAFv2, CloudFront distributions, Route 53 zones and health checks, Global Accelerator | yes |
+| Never tagged, any other service (IAM included) | **no**, the Lambda does not see it |
+| CloudFormation stacks, CloudWatch log groups, S3 objects, network interfaces and the other entries in `EXCLUDED_RESOURCE_TYPES` | no |
+
+To see what is left without your tag, use Resource Explorer. `inspectResources.py` only reports what the Tagging API returns.
 
 ## What it does
 
 1. Lists every region opted in for the account.
 2. For each region, up to 8 in parallel, calls `resourcegroupstaggingapi:GetResources`, finds resources missing your tag, and applies it with `tag_resources` in batches of 20 (AWS hard limit).
-3. Tags WAFv2, CloudFront, Route 53 zones and health checks, and Global Accelerator directly. The Tagging API does not return them when they have no tags.
+3. Tags WAFv2, CloudFront, Route 53 zones and health checks, and Global Accelerator directly. The Tagging API does not return them when they never had a tag.
 4. Retries throttled batches with five backoff passes (3 to 60 seconds). ELB `AddTags` is usually the throttle source.
 5. Returns a per-region summary: scanned, tagged, failed, transient.
 
@@ -58,6 +63,8 @@ Optional environment variable on the Lambda:
 
 The script reads your AWS account ID from `aws sts get-caller-identity`. Override the region with `AWS_REGION=eu-west-1 ./deploy.sh` if you want something other than the default `eu-central-1`.
 
+**`deploy.sh` goes live at once:** it sets `DRY_RUN=false` and enables the schedule. To try first, change both `DRY_RUN=false` lines in the script to `DRY_RUN=true`.
+
 It is idempotent: re-running updates the Lambda code, IAM policies, and the EventBridge Scheduler in place. Default schedule fires twice a day, at 00:00 and 12:00 Europe/Istanbul.
 
 Smoke test after deploy:
@@ -87,14 +94,14 @@ Response shape:
 
 ## What it does not do
 
-- **CloudFormation stacks.** Tagging a stack needs `cloudformation:UpdateStack`, which can recreate resources. Tag stacks at creation time via CDK or Terraform instead.
+- **Never-tagged resources outside the four services above.** See Coverage.
+- **CloudFormation stacks.** Tagging a stack starts a stack update, which can change resources. Tag stacks at creation time instead.
 - **CloudWatch log groups.** Excluded by default. Edit `EXCLUDED_RESOURCE_TYPES` in `tagAllResources.py` if you want them in.
 - **S3 objects.** Only buckets are tagged. Object-level tagging is a different scale of problem.
-- **IAM resources across regions.** IAM is global. The Lambda tags IAM resources once from `us-east-1`; passes from other regions are no-ops.
 
 ## Known sharp edges
 
-- `tag_resources` has no partial-success guarantee for invalid ARNs. One malformed ARN can poison a batch of 20 with `InvalidParameterException`. The Lambda retries each ARN individually in that case to find the offender.
+- `TagResources` reports failures per ARN, but a request-level `InvalidParameterException` fails the whole batch of 20. The Lambda then retries each ARN on its own to find the one that caused it.
 - ELB listener-rule tagging has a low rate limit. On accounts with hundreds of listener rules, the throttle retry loop does real work. Five backoff passes are configured (3s, 7s, 15s, 30s, 60s); raise them if you still see timeouts.
 - Lambda timeout is 15 minutes. At ~30 enabled regions with tens of thousands of resources you can get close. If you do, lower `MAX_REGION_WORKERS` (less parallelism, more throttle headroom) or shard regions across multiple invocations.
 

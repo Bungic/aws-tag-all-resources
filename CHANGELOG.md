@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Docs: the Lambda does not tag every resource. README and docstring now say what is covered and what is not, and that `deploy.sh` goes live.
+
 ## [0.1.0] - 2026-05-20
 
 Initial public release.

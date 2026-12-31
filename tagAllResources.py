@@ -1,8 +1,12 @@
 """
 tagAllResources Lambda
 ----------------------
-Applies a single tag (TAG_KEY=TAG_VALUE below) to every taggable resource in
-every enabled region of the account.
+Applies a single tag (TAG_KEY=TAG_VALUE below) in every enabled region to:
+  - the resources the Resource Groups Tagging API returns (tagged now or in the
+    past), minus EXCLUDED_RESOURCE_TYPES, and
+  - never-tagged resources of WAFv2, CloudFront distributions, Route 53 hosted
+    zones and health checks, and Global Accelerator accelerators.
+A resource of another service that never had a tag is NOT found.
 
 - Iterates enabled regions in parallel (ThreadPoolExecutor).
 - For each region, uses Resource Groups Tagging API (`get_resources` +
