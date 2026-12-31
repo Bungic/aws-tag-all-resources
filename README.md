@@ -15,7 +15,7 @@ Many resources already carry a tag that AWS or a tool added (CloudFormation, Aut
 - Route 53 hosted zones and health checks
 - Global Accelerator accelerators (control plane only in `us-west-2`)
 
-It joins that list with the Tagging API output, works on up to 8 regions in parallel, sends `TagResources` calls in batches of 20 ARNs, and retries throttled ARNs in five passes. In my runs across about 17 regions it usually finished in 1-3 minutes.
+It joins that list with the Tagging API output, works on up to 8 regions in parallel, sends `TagResources` calls in batches of 20 ARNs, and retries throttled ARNs in five passes.
 
 ## Coverage
 
@@ -115,6 +115,7 @@ Response shape:
 | `trustPolicy.json` | Lambda service trust policy |
 | `schedulerInvokePolicy.json` | Lets EventBridge Scheduler invoke this function |
 | `schedulerTrustPolicy.json` | Scheduler trust policy template (`__ACCOUNT_ID__` rendered by `deploy.sh`) |
+| `tests/` | Coverage test with a fake boto3 client (`pytest tests/`) |
 | `deploy.sh` | Creates or updates IAM roles, the Lambda, and the schedule |
 
 ## License
